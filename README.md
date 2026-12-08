@@ -16,13 +16,27 @@ A small Bash script that frees disk space on macOS by deleting caches and build 
 | | `~/.npm/_cacache` | npm cache |
 | Xcode | `~/Library/Developer/Xcode/DerivedData` | Build intermediates; Xcode rebuilds them |
 | Packages | `~/.nuget/packages` | NuGet restores them on the next build (requires a re-download) |
+| Rust | `~/.cargo/registry/cache`, `~/.cargo/registry/src` | Downloaded crates; Cargo fetches them again on the next build. Respects `CARGO_HOME` |
+| | `~/.cargo/git/checkouts`, `~/.cargo/git/db` | Git dependencies |
+| Ruby | `~/.bundle/cache`, `~/.gem/specs`, `~/.cache/gem/specs` | Bundler and RubyGems index caches |
+| | `cache` folder of each gem directory | Downloaded `.gem` archives for `~/.gem`, rbenv, RVM, asdf and mise |
 | Homebrew | Old downloads and outdated versions | Uses `brew cleanup -s`; the list comes from `brew cleanup -n -s` |
 
-Only items that exist on your machine are listed.
+An item is listed only if its folder exists and the tool or app that owns it is installed. Apps are looked up in `/Applications` and `~/Applications`, and command-line tools on your `PATH`. Caches left behind by something you've uninstalled are therefore not listed.
+
+Anything that isn't installed is reported during the scan:
+
+```
+Scanning...
+  Spotify cleanup - Skipped, not installed
+  Rust cleanup - Skipped, not installed
+```
+
+Scheduled jobs often run with a minimal `PATH`. Set it in the job if tools such as `npm` or `dotnet` are being skipped.
 
 ### What it never touches
 
-Trash, Downloads, simulator devices, app settings and preferences, and Claude `vm_bundles`.
+Trash, Downloads, simulator devices, app settings and preferences, installed gems and Ruby versions, Rust toolchains, `~/.cargo/bin`, project `target/` folders, and Claude `vm_bundles`.
 
 ## Requirements
 
@@ -33,7 +47,7 @@ Trash, Downloads, simulator devices, app settings and preferences, and Claude `v
 ## Installation
 
 ```sh
-git clone <repo-url> macos-cleanup
+git clone https://github.com/maroy1986/macos-cleanup.git
 cd macos-cleanup
 chmod +x mac-cleanup.sh
 ```
@@ -77,7 +91,7 @@ If standard input is not a terminal (for example, when input is piped), the scri
 ## Safety
 
 - Nothing is deleted until you confirm, unless you pass `--yes`.
-- Everything on the list is a cache or build output that the owning tool recreates, though some (NuGet packages, Playwright browsers) take a download to restore.
+- Everything on the list is a cache or build output that the owning tool recreates, though some (NuGet packages, Rust crates, Playwright browsers) take a download to restore.
 - Deletion uses `rm -rf`. Removed files do not go to the Trash and cannot be recovered.
 - The Homebrew total is not included in the size summary, since `brew` reports files rather than sizes.
 
@@ -86,7 +100,8 @@ If standard input is not a terminal (for example, when input is piped), the scri
 To add a location, add a line next to the existing ones in `mac-cleanup.sh`:
 
 ```sh
-add "App cache" "$LIB/Caches/com.example.app"
+need "Example" has_app "Example" && add "App cache" "$LIB/Caches/com.example.app"
+need "Example CLI" has_cmd example && add "App cache" "$HOME/.example/cache"
 ```
 
-The first argument is the category label shown in the checklist; the second is the path. Paths that don't exist are skipped automatically.
+`need` takes the name to show in the "Skipped, not installed" message, followed by the check to run. `has_app` checks for an installed app whose name starts with the given text, and `has_cmd` checks for a command. For `add`, the first argument is the category label shown in the checklist; the second is the path. Paths that don't exist are skipped automatically.

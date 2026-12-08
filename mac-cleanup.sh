@@ -31,12 +31,43 @@ add() {
   CATS+=("$cat"); PATHS+=("$path"); KBS+=("$kb")
 }
 
+# True if any of the given commands is on the PATH
+has_cmd() {
+  local c
+  for c in "$@"; do command -v "$c" >/dev/null 2>&1 && return 0; done
+  return 1
+}
+
+# True if any app whose name starts with one of the arguments is installed
+has_app() {
+  local a
+  for a in "$@"; do
+    compgen -G "/Applications/$a*.app" >/dev/null && return 0
+    compgen -G "$HOME/Applications/$a*.app" >/dev/null && return 0
+  done
+  return 1
+}
+
+# need <name> <check...>: run the check, and report the cleanup as skipped if it fails
+need() {
+  local name="$1"; shift
+  "$@" && return 0
+  echo "  $name cleanup - Skipped, not installed"
+  return 1
+}
+
 echo "Free space now: $(df -h / | awk 'NR==2{print $4}')"
 echo "Scanning..."
 
+# Every item below is listed only if the tool or app that owns it is installed.
+
 # Old JetBrains versions: keep the newest of each product
+JETBRAINS_APPS=("JetBrains" "IntelliJ IDEA" "PyCharm" "WebStorm" "PhpStorm" "Rider"
+  "CLion" "GoLand" "RubyMine" "RustRover" "DataGrip" "DataSpell" "Aqua" "Writerside")
+JETBRAINS=0
+need "JetBrains" has_app "${JETBRAINS_APPS[@]}" && JETBRAINS=1
 for base in "$LIB/Caches/JetBrains" "$LIB/Logs/JetBrains"; do
-  [[ -d "$base" ]] || continue
+  [[ $JETBRAINS -eq 1 && -d "$base" ]] || continue
   for product in $(ls "$base" | sed -E 's/[0-9]{4}\.[0-9]+.*$//' | sort -u); do
     versions=$(ls "$base" | grep -E "^${product}[0-9]{4}\.[0-9]+" | sort -V)
     newest=$(echo "$versions" | tail -1)
@@ -46,19 +77,48 @@ for base in "$LIB/Caches/JetBrains" "$LIB/Logs/JetBrains"; do
   done
 done
 
-add "App cache" "$LIB/Caches/Yarn"
-add "App cache" "$LIB/Caches/ms-playwright"
-add "App cache" "$LIB/Caches/Microsoft Edge"
-add "App cache" "$LIB/Caches/Google"
-add "App cache" "$LIB/Caches/com.spotify.client"
-add "App cache" "$LIB/Caches/XamarinBuildDownload"
-add "App cache" "$HOME/.npm/_cacache"
-add "Xcode" "$LIB/Developer/Xcode/DerivedData"
-add "Packages (re-download later)" "$HOME/.nuget/packages"
+need "Yarn" has_cmd yarn && add "App cache" "$LIB/Caches/Yarn"
+# Playwright is usually installed per project, so look for its runtimes too
+need "Playwright" has_cmd playwright node dotnet && add "App cache" "$LIB/Caches/ms-playwright"
+need "Microsoft Edge" has_app "Microsoft Edge" && add "App cache" "$LIB/Caches/Microsoft Edge"
+need "Google" has_app "Google" "Android Studio" && add "App cache" "$LIB/Caches/Google"
+need "Spotify" has_app "Spotify" && add "App cache" "$LIB/Caches/com.spotify.client"
+need "Xamarin" has_cmd dotnet msbuild && add "App cache" "$LIB/Caches/XamarinBuildDownload"
+need "npm" has_cmd npm && add "App cache" "$HOME/.npm/_cacache"
+# Check for the app: macOS ships an xcodebuild stub even without Xcode
+need "Xcode" has_app "Xcode" && add "Xcode" "$LIB/Developer/Xcode/DerivedData"
+need "NuGet" has_cmd dotnet nuget && add "Packages (re-download later)" "$HOME/.nuget/packages"
+
+# Rust: downloaded crates and git dependencies (not toolchains or ~/.cargo/bin)
+CARGO="${CARGO_HOME:-$HOME/.cargo}"
+if need "Rust" has_cmd cargo "$CARGO/bin/cargo"; then
+  add "Rust" "$CARGO/registry/cache"
+  add "Rust" "$CARGO/registry/src"
+  add "Rust" "$CARGO/git/checkouts"
+  add "Rust" "$CARGO/git/db"
+fi
+
+# Ruby: index caches and downloaded .gem archives (not installed gems or rubies)
+if need "Ruby" has_cmd ruby; then
+  add "Ruby" "$HOME/.bundle/cache"
+  add "Ruby" "$HOME/.gem/specs"
+  add "Ruby" "$HOME/.cache/gem/specs"
+  HOME_REAL=$(cd "$HOME" && pwd -P)
+  for dir in \
+    "$HOME"/.gem/ruby/*/cache \
+    "$HOME"/.rbenv/versions/*/lib/ruby/gems/*/cache \
+    "$HOME"/.rvm/gems/*/cache \
+    "$HOME"/.asdf/installs/ruby/*/lib/ruby/gems/*/cache \
+    "$HOME"/.local/share/mise/installs/ruby/*/lib/ruby/gems/*/cache; do
+    [[ -d "$dir" ]] || continue
+    # Skip symlinked paths (version aliases), which would list a cache twice
+    [[ "$(cd "$dir" && pwd -P)" == "$HOME_REAL${dir#"$HOME"}" ]] && add "Ruby" "$dir"
+  done
+fi
 
 # Homebrew: ask brew itself what it would remove (dry run)
 BREW_LINES=()
-if command -v brew >/dev/null 2>&1; then
+if need "Homebrew" has_cmd brew; then
   while IFS= read -r line; do
     [[ -n "$line" ]] && BREW_LINES+=("$line")
   done < <(brew cleanup -n -s 2>/dev/null | sed -n 's/^Would remove: //p')
