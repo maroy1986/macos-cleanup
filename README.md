@@ -20,6 +20,8 @@ A small Bash script that frees disk space on macOS by deleting caches and build 
 | | `~/.cargo/git/checkouts`, `~/.cargo/git/db` | Git dependencies |
 | Ruby | `~/.bundle/cache`, `~/.gem/specs`, `~/.cache/gem/specs` | Bundler and RubyGems index caches |
 | | `cache` folder of each gem directory | Downloaded `.gem` archives for `~/.gem`, rbenv, RVM, asdf and mise |
+| Aerial wallpapers | `~/Library/Application Support/com.apple.wallpaper/aerials/videos` | Downloaded wallpaper and screen saver videos (macOS 26) |
+| | `/Library/Application Support/com.apple.idleassetsd/Customer/4KSDR240FPS` | Same, on earlier versions. Needs an administrator password |
 | Homebrew | Old downloads and outdated versions | Uses `brew cleanup -s`; the list comes from `brew cleanup -n -s` |
 
 An item is listed only if its folder exists and the tool or app that owns it is installed. Apps are looked up in `/Applications` and `~/Applications`, and command-line tools on your `PATH`. Caches left behind by something you've uninstalled are therefore not listed.
@@ -33,6 +35,12 @@ Scanning...
 ```
 
 Scheduled jobs often run with a minimal `PATH`. Set it in the job if tools such as `npm` or `dotnet` are being skipped.
+
+### Aerial wallpapers
+
+Switch your wallpaper and screen saver to something other than an aerial before removing these. Otherwise macOS downloads the videos again, and the space may not be freed while one is still playing.
+
+With `--yes`, the script never asks for a password. The system-wide videos are skipped with a message unless `sudo` works without one.
 
 ### What it never touches
 
@@ -91,7 +99,7 @@ If standard input is not a terminal (for example, when input is piped), the scri
 ## Safety
 
 - Nothing is deleted until you confirm, unless you pass `--yes`.
-- Everything on the list is a cache or build output that the owning tool recreates, though some (NuGet packages, Rust crates, Playwright browsers) take a download to restore.
+- Everything on the list can be recreated or downloaded again. NuGet packages, Rust crates, Playwright browsers and aerial wallpapers take a download to restore.
 - Deletion uses `rm -rf`. Removed files do not go to the Trash and cannot be recovered.
 - The Homebrew total is not included in the size summary, since `brew` reports files rather than sizes.
 

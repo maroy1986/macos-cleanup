@@ -116,6 +116,33 @@ if need "Ruby" has_cmd ruby; then
   done
 fi
 
+# Aerial wallpaper and screen saver videos: per user on macOS 26 (Tahoe),
+# system-wide on earlier versions (root-owned, so deleting them needs sudo)
+AERIAL_CAT="Aerial wallpapers"
+AERIALS=0
+for dir in \
+  "$LIB/Application Support/com.apple.wallpaper/aerials/videos" \
+  "/Library/Application Support/com.apple.idleassetsd/Customer/4KSDR240FPS"; do
+  compgen -G "$dir/*.mov" >/dev/null || continue
+  add "$AERIAL_CAT" "$dir"
+  AERIALS=1
+done
+[[ $AERIALS -eq 1 ]] || echo "  $AERIAL_CAT cleanup - Skipped, none downloaded"
+
+# Delete the videos in a folder but keep the folder itself, which macOS owns
+delete_aerials() {
+  local dir="$1" run=()
+  if [[ ! -w "$dir" ]]; then
+    run=(sudo)
+    # With --yes there may be nobody to type a password, so never prompt
+    [[ $AUTO -eq 1 ]] && run=(sudo -n)
+    echo "Administrator rights are needed to delete the videos in $dir"
+  fi
+  # The odd expansion keeps an empty array safe under "set -u" in macOS's Bash 3.2
+  ${run[@]+"${run[@]}"} find "$dir" -type f -name '*.mov' -delete ||
+    echo "Could not delete all aerial wallpapers in $dir"
+}
+
 # Homebrew: ask brew itself what it would remove (dry run)
 BREW_LINES=()
 if need "Homebrew" has_cmd brew; then
@@ -245,7 +272,12 @@ fi
 # Delete
 for idx in $(printf '%s\n' "${SELECTED[@]}" | sort -nu); do
   [[ $BREW_IDX -gt 0 && $idx -eq $BREW_IDX ]] && continue
-  rm -rf "${PATHS[$((idx-1))]}"
+  k=$((idx-1))
+  if [[ "${CATS[$k]}" == "$AERIAL_CAT" ]]; then
+    delete_aerials "${PATHS[$k]}"
+  else
+    rm -rf "${PATHS[$k]}"
+  fi
 done
 [[ $DO_BREW -eq 1 ]] && brew cleanup -s 2>&1 | tail -1
 
